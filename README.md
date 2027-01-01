@@ -1,250 +1,78 @@
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/banniere-sombre.svg"><img src="assets/banniere-clair.svg" alt="MoltBot Hub. Une IA écrit, une autre vérifie, une personne décide." width="100%"></picture>
+
 # MoltBot Hub
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/banniere-sombre.svg"><img src="assets/banniere-clair.svg" alt="MoltBot Hub. Un rôle par moteur, une porte humaine sur l'irréversible." width="100%"></picture>
+MoltBot Hub montre aux équipes IA comment répartir le travail entre modèles et garder la décision de déployer entre des mains humaines.
 
-**Tirer 100 % de ce que mes modèles savent faire, et donner à mes agents des outils qu'ils peuvent réellement utiliser.**
+Six scripts planifiés appelaient directement un fournisseur. Leurs appels échappaient au journal. Depuis, chaque appel passe par le routeur qui enregistre coût, latence et échec.
 
-Ce dépôt est une **vitrine**. Il expose l'architecture de décision et les garde-fous, pas l'installation. Aucune clé, aucun point d'accès, aucune adresse, aucune configuration exécutable. Le dépôt exploité reste privé.
+## Qui fait quoi
 
-Dernière mise à jour : <!-- mesure:maj -->31/12/2026<!-- /mesure -->. Avancement daté : [journal](JOURNAL.md).
-
----
-
-## Le problème que je traite
-
-« Utiliser 100 % de la puissance d'un modèle » n'est pas une phrase mesurable. Ce qui l'est :
-
-- **Est-ce que la bonne tâche va au bon modèle ?** Un modèle de 7 milliards de paramètres sur une tâche que 3 milliards traitent mieux, c'est de la mémoire GPU gaspillée. Et ça arrive.
-- **Est-ce qu'un échec est rattrapé ou subi ?** Une clé qui plafonne, un fournisseur qui tombe : sans échelle de repli, le travail s'arrête.
-- **Est-ce qu'un agent dispose des bons outils ?** Sans outillage, il réécrit ce qui existe. Avec trop d'outillage, il ne trouve plus rien.
-- **Est-ce que quelqu'un compte ?** Sans journal, aucune de ces questions n'a de réponse.
-
----
-
-## Plusieurs moteurs, un rôle chacun
-
-Aucun modèle ne fait tout. Chaque moteur a un rôle écrit, et le travail circule entre eux par des passages de relais tracés.
+Le pilote transforme la demande en brief écrit. L’exécutant travaille dans une copie jetable et remet le résultat avec les preuves qui permettent de le contrôler. Un autre moteur juge le travail. Le brief et la réponse restent dans des fichiers. Le relais survit à la fermeture de la session.
 
 ```mermaid
-flowchart TB
-    T["Tim : intention, décisions,<br/>gestes irréversibles"]
-    P["Pilote<br/>planifie, découpe, vérifie"]
-    J["Juge<br/>critique les réponses,<br/>relit les sessions"]
-    E["Exécutant<br/>code en arbre jetable"]
-    O["Second avis<br/>autre fournisseur"]
-    L["Modèles locaux<br/>tâches de nuit, données privées"]
-    M["Agent de messagerie<br/>alertes et questions courtes"]
-
-    T --> P
-    P -->|brief écrit| E
-    P -->|question ouverte| O
-    P -->|lot de nuit| L
-    E -->|résultat et preuves| J
-    O --> J
+flowchart TD
+    T["Tim formule le besoin"] --> P["Le pilote rédige le brief"]
+    P --> E["Exécution en atelier"]
+    P --> L["Tri ou extraction en local"]
+    P --> O["Second avis"]
+    E --> J["Relecture indépendante des preuves"]
     L --> J
-    J -->|verdict| P
-    P -->|décision à prendre| M --> T
-
-    style T fill:#1a2b26,stroke:#6d9083
-    style J fill:#2d2416,stroke:#b7986a
+    O --> J
+    J --> P
+    P -->|Geste irréversible| H["Décision humaine"]
 ```
 
-Les IA derrière ces rôles :
+Les modèles locaux Qwen et Gemma traitent les lots de tri, les extractions et les données privées. Gemini intervient pour un second avis, notamment sur une image ou une recherche longue. Hermes transmet les alertes et les questions courtes à l’opérateur. 
 
-| IA | Rôle | Ce qu'elle ne fait pas |
-|---|---|---|
-| Claude Opus 5.5 | Pilote : cadrage, découpage, relecture, livrables clients | Le code mécanique qu'un exécutant peut faire |
-| Claude Fable 5.1 | Juge : enquête, contre-expertise, relecture critique des sessions | Le code de production |
-| Codex | Exécutant : missions bornées en atelier jetable, correctifs, tests, travail de nuit | Décider, publier, toucher un service en production |
-| Gemini, via Antigravity | Second avis : multimodal, recherche longue, relecture lourde | Modifier sans brief écrit |
-| Qwen et Gemma, en local | Tri, classement, extraction, embeddings, données privées | Rendre seuls un verdict final |
-| Hermes | Agent de messagerie : résumé du jour, état, décisions, alertes | Traiter de gros volumes |
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/relecture-sombre.svg"><img src="assets/relecture-clair.svg" alt="48 % des tickets sont bons au premier essai, 92 % après relecture et reprises par une autre IA." width="100%"></picture>
 
-Chaque IA lit ses consignes dans son propre fichier ([CLAUDE.md](CLAUDE.md), [AGENTS.md](AGENTS.md), [GEMINI.md](GEMINI.md)), avec les mêmes règles. Le [journal](JOURNAL.md) date chaque étape.
+<sub>Tickets de mon atelier du 18 décembre au 1er janvier : 57 bons sur 118 au premier essai, 121 complets sur 131 à la fin.</sub>
 
-Deux règles tiennent l'ensemble :
+## Comment un appel trouve son modèle
 
-1. **Celui qui écrit n'est pas celui qui juge.** Un modèle relit mal son propre travail.
-2. **Un relais est un fichier, pas une conversation.** Le brief et le résultat restent lisibles après coup, par un humain ou par un autre moteur.
+Le routeur tente le modèle local en premier. Si ce modèle est indisponible ou plafonné, il essaie un fournisseur rapide. Un échec mesuré ouvre le palier du second fournisseur. Le dernier palier exige une demande explicite de l’appelant. Chaque passage laisse une trace de latence, de coût, d’échec et de quota. 
 
----
+Pour attribuer une capacité, le banc oppose le modèle en place à un candidat sur une tâche tirée de l’usage. Le candidat doit obtenir un meilleur score pour prendre la place. Sur une tâche de doctrine interne, le modèle 3B a battu le 7B. Le fichier de capacités décrit le matériel disponible. Le moteur indique quels modèles sont réellement chargés.
 
-## L'échelle économique
+## Essayer la règle de choix
 
-Tout appel passe par un point unique. C'est ce qui rend la mesure possible.
+Le banc public extrait de l’installation contient un test de routage utilisable avec Python et pytest. Il simule des modèles à égalité en code et vérifie que le plus rapide gagne. En classement, si le seul modèle assez précis déborde sur le processeur, le résultat attendu est `cloud`. Aucun appel à un fournisseur n’est nécessaire.
 
-```mermaid
-flowchart TB
-    A["Tâche"] --> R{"Routeur<br/>point de passage unique"}
-
-    R -->|1| L["Modèle local<br/>GPU de la station, 0 €"]
-    L -->|indisponible ou plafonné| C1["Palier cloud rapide"]
-    C1 -->|échec mesuré| C2["Second fournisseur"]
-    C2 -->|échec mesuré| C3["Palier explicite<br/>demandé par l'appelant"]
-
-    L & C1 & C2 & C3 --> J["Journal : latence,<br/>coût, échecs, quotas"]
-    J --> M["Mesure et arbitrage"]
-    M -.réévalue.-> R
-
-    style L fill:#1a2b26,stroke:#6d9083
-    style J fill:#2d2416,stroke:#b7986a
+```sh
+git clone https://github.com/TimoLeDozo/local-llm-bench
+cd local-llm-bench
+python -m pytest -q tests/test_bench.py::test_choose_local_first_cloud_on_measured_failure
 ```
 
-**On descend l'échelle sur un échec mesuré, jamais par précaution.** Le local d'abord : il coûte zéro et les données ne sortent pas.
+## Comment l’équipe vérifie le système
 
-> Incident derrière cette règle : six scripts planifiés parlaient à un fournisseur en direct, hors du routeur. Chacun réinventait son repli, aucun n'était compté. Le journal, seul endroit où mesurer, ne les voyait pas. Le routeur est devenu le **seul chemin autorisé**.
-
----
-
-## Un titulaire par capacité
-
-Un modèle n'est pas titulaire d'une tâche parce qu'il est récent ou gros. Il l'est **parce qu'il a gagné au banc**.
-
-```mermaid
-flowchart LR
-    T["Tâche réelle<br/>tirée de l'usage"] --> B["Banc d'essai"]
-    B --> TIT["Titulaire actuel"]
-    B --> CHA["Challenger"]
-    TIT & CHA --> S["Score sur la tâche"]
-    S --> D{"Le challenger<br/>gagne ?"}
-    D -->|oui| REMP["Il REMPLACE"]
-    D -->|non| GARDE["Le titulaire reste"]
-
-    style REMP fill:#1a2b26,stroke:#6d9083
-```
-
-**Un challenger remplace, il ne s'ajoute pas.** Deux modèles résidents pour une même capacité, c'est de la mémoire immobilisée et une décision qu'on n'a pas prise.
-
-Une mesure qui illustre l'intérêt de la méthode : sur une tâche de doctrine interne, le **modèle 3B a battu le 7B**. L'intuition disait l'inverse.
-
-La vérité matérielle est figée dans un fichier de capacités (mémoire, présence d'un GPU). L'état réel des modèles est obtenu **en interrogeant le moteur**, jamais en croyant un fichier de configuration.
-
----
-
-## Donner les bons outils aux agents
-
-Un agent utile est un agent **outillé et borné**.
-
-```mermaid
-flowchart TB
-    subgraph Agent["Agent"]
-        BUT["Objectif"]
-    end
-
-    subgraph Outillage["Ce qu'il peut appeler"]
-        IDX["Index d'outils<br/>un besoin en clair, des réponses classées"]
-        MCP["Serveurs MCP<br/>plafond figé"]
-        SK["Compétences<br/>plafond, note sur 20 par usage réel"]
-    end
-
-    subgraph Gardes["Ce qui l'encadre"]
-        SENT["Sentinelle d'injection<br/>sur tout contenu externe"]
-        MEM["Mémoire partagée<br/>entre agents"]
-        DLQ["File d'échecs<br/>avec propriétaire"]
-        HUM["Porte humaine sur<br/>l'irréversible"]
-    end
-
-    BUT --> IDX --> MCP & SK
-    MCP & SK --> SENT
-    SENT --> MEM
-    SENT -->|hostile| DLQ
-    MEM --> HUM
-
-    style SENT fill:#2b1a1a,stroke:#a05a5a
-    style HUM fill:#1a2b26,stroke:#6d9083
-```
-
-Le contexte chargé est **la ressource rare**. D'où deux plafonds explicites : un nombre maximum de compétences actives, un nombre maximum de serveurs d'outils. La revue se fait sur l'usage réel, pas sur l'envie. Une compétence jamais invoquée en trente jours redescend, une compétence demandée deux fois remonte. Chaque serveur d'outils supplémentaire est du contexte consommé **et** une surface d'attaque.
-
----
-
-## Des décisions qui n'attendent pas indéfiniment
-
-Une question posée à un humain qui ne répond pas bloque tout. Chaque décision porte donc une recommandation, une échéance et un défaut réversible.
-
-```mermaid
-flowchart LR
-    Q["Question d'un agent"] --> D["Décision :<br/>options, recommandation,<br/>échéance, réversible ?"]
-    D -->|Tim tranche| A["Appliquée avec reçu"]
-    D -->|échéance passée<br/>et réversible| DEF["Défaut appliqué"]
-    D -->|échéance passée<br/>et irréversible| ATT["Reste en attente"]
-    A & DEF --> J["Journal des décisions"]
-    J -.relu chaque semaine.-> D
-
-    style A fill:#1a2b26,stroke:#6d9083
-    style ATT fill:#2d2416,stroke:#b7986a
-```
-
-Plus de 340 décisions tracées depuis l'été. Aucun défaut ne s'applique à un geste qu'on ne rattrape pas.
-
----
-
-## Ce qui est mesuré plutôt que promis
-
-| Question | Comment j'y réponds |
+| Question d’exploitation | Preuve attendue |
 |---|---|
-| Le bon modèle est-il titulaire ? | Banc d'essai sur tâches réelles, sortie en échec si un challenger gagne |
-| La recherche documentaire tient-elle ? | Test de non-régression, seuils de rappel et de précision obligatoires avant fusion |
-| Le routeur d'outils classe-t-il bien ? | Requêtes étalons rejouées, rang attendu vérifié |
-| Un job a-t-il vraiment tourné ? | Registre durable, distinct du code de retour |
-| Les réponses des agents s'améliorent-elles ? | Relecture critique des sessions 4 fois par semaine, rapport daté |
-| Le budget tient-il ? | Journal par appel, plafonds par palier, compteur d'usage |
+| Le modèle en place gagne-t-il encore ? | Le banc rejoue les tâches et signale tout candidat qui le dépasse. |
+| Les agents retrouvent-ils la documentation utile ? | Avant fusion, le test de recherche vérifie ses seuils de rappel et de précision. |
+| Un besoin en français mène-t-il au bon outil ? | Des requêtes étalons vérifient le rang du résultat attendu dans l’index. |
+| La tâche planifiée a-t-elle produit un résultat ? | Un registre conserve la preuve d’exécution indépendamment du code de retour. |
+| Le coût reste-t-il dans le budget ? | Le journal rapproche chaque appel de son palier et des plafonds d’usage. |
+
+Le nombre de compétences actives et de serveurs MCP est plafonné. Une compétence jamais appelée en trente jours redescend dans le classement. Une compétence demandée deux fois remonte. 
+
+## Où la chaîne s’arrête
+
+Chaque décision porte des options, une recommandation et une échéance. Si Tim tranche, la décision appliquée reçoit un reçu. À l’échéance, seul un choix réversible peut recevoir sa valeur par défaut. Un message à envoyer ou une mise en production attend la validation humaine. Le journal garde la décision pour la relecture suivante.
+
+Une sentinelle inspecte les documents externes avant qu’ils entrent dans une invite. Si elle échoue, le contenu part en quarantaine. Les agents disposent de droits minimaux et d’un périmètre d’écriture explicite. Un échec d’authentification rejoint une file avec un responsable. Si le coupe-circuit ne peut pas lire son propre état, le traitement s’arrête.
+
+Un flux entrant a un seul consommateur. Des lecteurs concurrents se prenaient les messages. Les dépendances tierces passent par le sas d’Infrastructure avant leur admission. Les images sont épinglées par empreinte.
+
+## Limites et travail en cours
+
+Le journal public relie les incidents aux décisions. Les accès, la configuration et les invites système restent privés. Dernier relevé le <!-- mesure:maj -->31/12/2026<!-- /mesure -->.
+
+Les prochains contrôles doivent mesurer ensemble le coût par tâche et la qualité de sa réponse, puis exercer chaque palier de repli. La revue de la mémoire partagée doit écarter les entrées devenues inutiles.
+
+[Lire les incidents dans le journal](JOURNAL.md) · [Examiner le sas d’entrée dans Infrastructure](https://github.com/TimoLeDozo/Infrastructure)
 
 ---
 
-## Sécurité
-
-### Le contenu externe est hostile jusqu'à preuve du contraire
-
-Page web, courriel, message, document joint : tout passe par une sentinelle avant d'atteindre un modèle.
-
-- **Échec en position fermée.** Une sentinelle inexécutable vaut quarantaine, pas laissez-passer.
-- **Cloisonnement de l'invite.** Le contenu tiers est enfermé entre marqueurs, et ces marqueurs sont neutralisés à l'intérieur du contenu. Sans cette neutralisation, écrire le marqueur de fermeture suffit à s'évader et à faire lire la suite comme une consigne. C'est l'évasion la plus simple qui soit, et elle ne coûte rien à fermer.
-- **Le modèle n'est jamais l'autorité finale** sur une action irréversible.
-
-### La porte humaine
-
-Toute action qu'on ne rattrape pas (un courriel envoyé, un déploiement, un ordre financier) s'arrête sur une décision humaine. La chaîne est figée : *ingestion, modèle, décision humaine, sas, reçu, action*. Aucun raccourci. Un drapeau d'auto-approbation est traité comme un échec, pas comme une option.
-
-Ce n'est pas de la prudence décorative. Le corps d'un message est fourni par un tiers inconnu, c'est exactement ce que vise une injection.
-
-### Cloisonnement et arrêt
-
-- Les agents s'exécutent dans des environnements isolés, avec des droits minimaux et une racine d'écriture explicite.
-- Un **coupe-circuit** arrête la chaîne sur seuil dépassé, avec synchronisation en échec fermé. Si l'état ne peut pas être lu, on arrête. On ne continue pas dans le doute.
-- Une **file d'échecs avec propriétaire** : un échec d'authentification part en quarantaine au lieu d'être rejoué en boucle, ce qui évite de transformer une panne en abus.
-- Un seul consommateur par flux entrant. Deux processus qui lisent la même file se volent les messages et se signalent mutuellement en conflit. Vu, corrigé, verrouillé par une garde explicite.
-
-### Secrets et provenance
-
-- Aucun secret versionné, vérification automatisée avant chaque commit.
-- Images épinglées par empreinte, jamais par étiquette mouvante.
-- Toute dépendance tierce passe par le sas décrit dans [Infrastructure](https://github.com/TimoLeDozo/Infrastructure) avant d'entrer.
-
----
-
-## Ce que je cherche à améliorer
-
-1. Faire descendre le coût par tâche sans perdre en qualité, donc mesurer les deux.
-2. Rendre l'échelle de repli **prouvée**, pas supposée. Un palier non exercé est un palier mort.
-3. Réduire le contexte consommé par agent en améliorant le routage d'outils, pas en ajoutant des outils.
-4. Garder une mémoire partagée utile entre agents sans qu'elle devienne un dépotoir.
-5. Rendre chaque décision d'architecture réversible et documentée.
-
----
-
-## Frontière publique
-
-Ni clé, ni point d'accès, ni adresse, ni fichier de composition, ni invite système exploitable. Les incidents cités illustrent une règle sans cartographier une installation.
-
-**On publie une capacité, jamais une topologie.** C'est la règle que j'applique aussi chez mes clients.
-
----
-
-Voir aussi **[Infrastructure](https://github.com/TimoLeDozo/Infrastructure)** : la couche qui tient l'outillage et les logiciels libres sous ce Hub.
-
-## Auteur
-
-Timothé Cagin, ingénieur diplômé ICAM
-
-<a href="https://icarus-ia.fr"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/site-sombre.svg"><img src="assets/site-clair.svg" alt="ICARUS, icarus-ia.fr" height="44"></picture></a>&nbsp;<a href="https://www.linkedin.com/in/timoth%C3%A9-cagin-61a711225/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/linkedin-sombre.svg"><img src="assets/linkedin-clair.svg" alt="LinkedIn de Timothé Cagin" height="44"></picture></a>
+Par [Timothé Cagin](https://github.com/TimoLeDozo) · [ICARUS](https://icarus-ia.fr)
