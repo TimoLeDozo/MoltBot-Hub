@@ -1,4 +1,4 @@
-<picture><source media="(prefers-color-scheme: dark)" srcset="assets/banniere-sombre.svg"><img src="assets/banniere-clair.svg" alt="MoltBot Hub. Une IA écrit, une autre vérifie, une personne décide." width="100%"></picture>
+<img src="assets/banniere.png" alt="MoltBot Hub. Une IA écrit, une autre vérifie, une personne décide." width="100%">
 
 # MoltBot Hub
 
