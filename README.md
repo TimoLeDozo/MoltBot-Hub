@@ -67,7 +67,7 @@ Un flux entrant a un seul consommateur. Des lecteurs concurrents se prenaient le
 
 ## Limites et travail en cours
 
-Le journal public relie les incidents aux décisions. Les accès, la configuration et les invites système restent privés. Dernier relevé le <!-- mesure:maj -->31/12/2026<!-- /mesure -->.
+Le journal public relie les incidents aux décisions. Les accès, la configuration et les invites système restent privés. Dernier relevé le <!-- mesure:maj -->02/01/2027<!-- /mesure -->.
 
 Les prochains contrôles doivent mesurer ensemble le coût par tâche et la qualité de sa réponse, puis exercer chaque palier de repli. La revue de la mémoire partagée doit écarter les entrées devenues inutiles.
 
